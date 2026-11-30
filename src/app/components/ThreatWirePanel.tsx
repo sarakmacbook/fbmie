@@ -672,7 +672,9 @@ export function ThreatWirePanel() {
               </div>
               <ol className="mt-1.5 list-decimal space-y-0.5 pl-4 text-[9px] leading-snug text-slate-500">
                 <li>Message <code className="font-mono text-slate-400">@BotFather</code> → <code className="font-mono text-slate-400">/newbot</code> → copy token</li>
-                <li>Message your new bot, then get chat id from <code className="font-mono text-slate-400">@userinfobot</code> or <code className="font-mono text-slate-400">@getidsbot</code></li>
+                <li>Open your bot in Telegram and press <code className="font-mono text-slate-400">Start</code> (or send /start).</li>
+                <li>For a private chat, get your numeric user ID from <code className="font-mono text-slate-400">@userinfobot</code> or <code className="font-mono text-slate-400">@getidsbot</code>; a personal @username will not work.</li>
+                <li>For a group or channel, add the bot and use that chat’s ID (or a public channel’s @username). Make the bot an admin to post to a channel.</li>
               </ol>
               <label className={`${LABEL_CLS} mt-2`}>Bot token</label>
               <input type="password" autoComplete="off" spellCheck={false} value={channels.telegram.botToken} onChange={(e) => patchChannel("telegram", { botToken: e.target.value })} placeholder="123456789:AA-…" className={INPUT_CLS} />

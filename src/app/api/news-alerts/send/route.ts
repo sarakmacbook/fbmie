@@ -26,7 +26,7 @@ export const maxDuration = 30;
 
 const TELEGRAM_URL = "https://api.telegram.org";
 const TELEGRAM_TOKEN_RE = /^\d{5,16}:[A-Za-z0-9_-]{20,80}$/;
-const TELEGRAM_CHAT_ID_RE = /^(@[A-Za-z0-9_]{4,64}|-?\d{5,20})$/;
+const TELEGRAM_CHAT_ID_RE = /^(@[A-Za-z0-9_]{4,64}|-?\d{1,20})$/;
 
 const MAX_ITEMS = 10;
 const SEND_TIMEOUT_MS = 10000;
@@ -328,8 +328,17 @@ export async function POST(req: NextRequest) {
       disable_web_page_preview: false,
     });
     if (!outcome.ok) {
+      const telegramError = outcome.json && typeof outcome.json === "object" && "description" in outcome.json
+        ? String(outcome.json.description)
+        : "";
+      const chatNotFound = outcome.status === 400 && /chat not found/i.test(telegramError);
+      const error = chatNotFound
+        ? "Telegram could not find this chat. For a private chat, open your bot in Telegram and press Start, then enter your numeric user ID (not your @username). For a group or channel, add the bot and use that chat's ID; for a channel, make the bot an admin. Check that the token belongs to that bot and try again."
+        : outcome.status === 0
+          ? "Could not reach Telegram. Please try again later."
+          : `Telegram rejected the send (HTTP ${outcome.status}). ${outcome.bodySnippet}`;
       return NextResponse.json(
-        { ok: false, channel, upstreamStatus: outcome.status, error: `Telegram rejected the send (HTTP ${outcome.status}). ${outcome.bodySnippet}` },
+        { ok: false, channel, upstreamStatus: outcome.status, error },
         { status: 502 }
       );
     }
