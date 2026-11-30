@@ -3,13 +3,22 @@
 import {
   Code2,
   Database,
+  FolderKanban,
   Globe,
   Layers,
   Network,
+  Radio,
   ShieldAlert,
 } from "lucide-react";
 
-export type ActiveTab = "screen" | "batch" | "scraper" | "index" | "proxy";
+export type ActiveTab =
+  | "screen"
+  | "batch"
+  | "scraper"
+  | "index"
+  | "cases"
+  | "proxy"
+  | "wire";
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -33,6 +42,8 @@ export function Header({
     { id: "batch", label: "Batch Screen", icon: <Layers className="h-3.5 w-3.5" /> },
     { id: "scraper", label: "Live Feeds & Scraper", icon: <Globe className="h-3.5 w-3.5" /> },
     { id: "index", label: "Intel Registry", icon: <Database className="h-3.5 w-3.5" /> },
+    { id: "cases", label: "Cases & Watchlists", icon: <FolderKanban className="h-3.5 w-3.5" /> },
+    { id: "wire", label: "Threat Wire", icon: <Radio className="h-3.5 w-3.5" /> },
     { id: "proxy", label: "Proxy & IP", icon: <Network className="h-3.5 w-3.5" /> },
   ];
 

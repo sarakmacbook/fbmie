@@ -1,16 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowUpRight,
   Download,
   FileJson,
+  FileSpreadsheet,
   Layers,
   Loader2,
   Sparkles,
 } from "lucide-react";
-import { shortenAddress } from "@/lib/chains";
+import { normalizeForLookup, shortenAddress } from "@/lib/chains";
+import { parseAddressImport, parseAddressRows } from "@/lib/address-import";
+import { readXlsxRows } from "@/lib/xlsx";
 import { BatchItemSummary } from "@/lib/types";
+import { AddressActions } from "./AddressActions";
 
 const SAMPLE_BATCH = [
   "0x098B716B8Aaf21512996dC57EB0615e2383E2f96",
@@ -48,6 +52,62 @@ export function BatchScreener({ initialText = "", onInspectAddress }: BatchScree
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<BatchResponse | null>(null);
+  const [importNote, setImportNote] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExcelImport = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    setImporting(true);
+    setImportNote(null);
+    const collected: string[] = [];
+    const seen = new Set<string>();
+    const failures: string[] = [];
+    for (const file of Array.from(list)) {
+      const lower = file.name.toLowerCase();
+      try {
+        let entries;
+        if (lower.endsWith(".xlsx")) {
+          const buffer = await file.arrayBuffer();
+          const { rows } = await readXlsxRows(buffer);
+          entries = parseAddressRows(rows, { sourceFile: file.name });
+        } else if (/\.(csv|tsv|txt|log)$/i.test(lower)) {
+          entries = parseAddressImport(await file.text(), { sourceFile: file.name });
+        } else {
+          failures.push(`${file.name} — unsupported (use .xlsx, .csv, .tsv, .txt)`);
+          continue;
+        }
+        for (const e of entries) {
+          const key = normalizeForLookup(e.address);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          collected.push(e.address);
+        }
+      } catch (err) {
+        failures.push(`${file.name} — ${err instanceof Error ? err.message : "could not parse"}`);
+      }
+    }
+    if (collected.length > 0) {
+      const capped = collected.slice(0, 25);
+      setRawInput((prev) => {
+        const existing = prev.split(/[\n,;\s]+/).map((s) => s.trim()).filter(Boolean);
+        const merged = Array.from(new Set([...existing, ...capped])).slice(0, 25);
+        return merged.join("\n");
+      });
+      setImportNote(
+        `Imported ${capped.length} address${capped.length === 1 ? "" : "es"} from Excel/CSV` +
+          (collected.length > 25 ? ` (kept first 25 of ${collected.length})` : "") +
+          (failures.length ? ` · ${failures.join("; ")}` : "")
+      );
+    } else {
+      setImportNote(
+        (failures.length ? failures.join("; ") + " · " : "") +
+          "No valid addresses found in the selected file(s)."
+      );
+    }
+    setImporting(false);
+    if (excelInputRef.current) excelInputRef.current.value = "";
+  };
 
   const parsedAddresses = Array.from(
     new Set(
@@ -147,17 +207,41 @@ export function BatchScreener({ initialText = "", onInspectAddress }: BatchScree
               Multi-Chain Batch Wallet Screening
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Paste up to 25 mixed-chain addresses (BTC, ETH/EVM, TRON, SOL, LTC, XRP, XMR) separated by lines or commas. No account required.
+              Paste up to 25 mixed-chain addresses — or import them straight from an Excel (.xlsx) / CSV file — separated by lines or commas. No account required.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setRawInput(SAMPLE_BATCH)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#253145] bg-[#131924] px-3 py-1.5 text-xs text-sky-300 hover:border-sky-500/40"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Load Mixed Multi-Chain Sample (8)</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,.csv,.tsv,.txt,.log"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleExcelImport(e.target.files)}
+            />
+            <button
+              type="button"
+              onClick={() => excelInputRef.current?.click()}
+              disabled={importing}
+              title="Import wallet addresses from an Excel (.xlsx) or CSV file into the batch box (25 max)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              {importing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+              )}
+              <span>Import Excel / CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRawInput(SAMPLE_BATCH)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#253145] bg-[#131924] px-3 py-1.5 text-xs text-sky-300 hover:border-sky-500/40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Load Mixed Multi-Chain Sample (8)</span>
+            </button>
+          </div>
         </div>
 
         <textarea
@@ -205,6 +289,12 @@ export function BatchScreener({ initialText = "", onInspectAddress }: BatchScree
             )}
           </button>
         </div>
+
+        {importNote && (
+          <div className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-200">
+            {importNote}
+          </div>
+        )}
 
         {error && (
           <div className="mt-3 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -287,6 +377,7 @@ export function BatchScreener({ initialText = "", onInspectAddress }: BatchScree
                     <th className="px-3 py-2.5">Score</th>
                     <th className="px-3 py-2.5">Flags</th>
                     <th className="px-3 py-2.5">Top Finding</th>
+                    <th className="px-3 py-2.5">OSINT &amp; Watchlist</th>
                     <th className="px-3 py-2.5 text-right">Dossier</th>
                   </tr>
                 </thead>
@@ -358,6 +449,17 @@ export function BatchScreener({ initialText = "", onInspectAddress }: BatchScree
                       </td>
                       <td className="max-w-xs truncate px-3 py-2.5 text-[11px] text-slate-300">
                         {r.topFinding}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <AddressActions
+                          address={r.address}
+                          chain={r.primaryChain}
+                          label={r.topFinding || "Batch-screened wallet"}
+                          source="Batch screening"
+                          riskScore={r.riskScore}
+                          riskTier={r.riskTier}
+                          category={r.ofacHit ? "ofac_sanctions" : r.ransomwareHit ? "ransomware" : r.darknetHit ? "darknet" : r.mixerHit ? "mixer" : r.launderingDetected ? "laundering" : undefined}
+                        />
                       </td>
                       <td className="px-3 py-2.5 text-right">
                         {r.valid && (

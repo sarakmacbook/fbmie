@@ -18,6 +18,8 @@ import { BatchScreener } from "./components/BatchScreener";
 import { FeedScraperPanel } from "./components/FeedScraperPanel";
 import { ActiveTab, Header } from "./components/Header";
 import { IntelBrowser } from "./components/IntelBrowser";
+import { CasesPanel } from "./components/CasesPanel";
+import { ThreatWirePanel } from "./components/ThreatWirePanel";
 import { ProxyIpPanel } from "./components/ProxyIpPanel";
 import { ScreeningReportView } from "./components/ScreeningReportView";
 import { SearchConsole } from "./components/SearchConsole";
@@ -291,6 +293,12 @@ export default function HomePage() {
             onSendToBatch={handleSendToBatch}
           />
         )}
+
+        {activeTab === "cases" && (
+          <CasesPanel onScreenAddress={handlePivotAddress} />
+        )}
+
+        {activeTab === "wire" && <ThreatWirePanel />}
 
         {activeTab === "index" && (
           <IntelBrowser onScreenAddress={handlePivotAddress} />

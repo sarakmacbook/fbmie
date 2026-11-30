@@ -18,7 +18,34 @@ import {
 } from "lucide-react";
 import { ProxyMode, PublicProxyConfig } from "@/lib/proxy-config";
 
-interface ClientIpData {
+interface IpSecurityFields {
+  isVpn?: boolean;
+  isProxy?: boolean;
+  isTor?: boolean;
+  isDatacenter?: boolean;
+  isHosting?: boolean;
+  isMobile?: boolean;
+  companyType?: string;
+  domain?: string;
+  reverseDns?: string;
+}
+
+interface GeoDetailFields extends IpSecurityFields {
+  postal?: string;
+  latitude?: number;
+  longitude?: number;
+  flagEmoji?: string;
+  timezone?: string;
+  utcOffset?: string;
+  currentTime?: string;
+  capital?: string;
+  languages?: string[];
+  callingCode?: string;
+  isEu?: boolean;
+  enrichSources?: string[];
+}
+
+interface ClientIpData extends GeoDetailFields {
   ip: string | null;
   isLocal: boolean;
   country?: string;
@@ -28,12 +55,11 @@ interface ClientIpData {
   isp?: string;
   org?: string;
   asn?: string;
-  timezone?: string;
   headerSource: string;
   enriched: boolean;
 }
 
-interface OutboundIpData {
+interface OutboundIpData extends GeoDetailFields {
   ok: boolean;
   ip: string | null;
   country?: string;
@@ -43,7 +69,6 @@ interface OutboundIpData {
   isp?: string;
   org?: string;
   asn?: string;
-  timezone?: string;
   source: string;
   latencyMs: number;
   error?: string;
@@ -68,6 +93,75 @@ function formatLocation(parts: Array<string | undefined>): string {
   return valid.length > 0 ? valid.join(", ") : "Location unavailable";
 }
 
+interface BrowserEnvInfo {
+  platform: string;
+  browser: string;
+  os: string;
+  language: string;
+  languages: string;
+  timezone: string;
+  screenRes: string;
+  pixelRatio: number;
+  connection: string;
+  online: boolean;
+  hardwareConcurrency?: number;
+  deviceMemory?: number;
+  userAgent: string;
+}
+
+function guessBrowser(ua: string): string {
+  if (/Edg(e|A|iOS)?\//i.test(ua)) return "Microsoft Edge";
+  if (/OPR\/|Opera/i.test(ua)) return "Opera";
+  if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) return "Chrome";
+  if (/Chromium\//i.test(ua)) return "Chromium";
+  if (/Firefox\//i.test(ua)) return "Firefox";
+  if (/Safari\//i.test(ua)) return "Safari";
+  return "Unknown browser";
+}
+
+function guessOs(ua: string): string {
+  if (/Windows NT 10/i.test(ua)) return "Windows 10/11";
+  if (/Windows/i.test(ua)) return "Windows";
+  if (/Mac OS X/i.test(ua) && /Mobile/i.test(ua)) return "iOS";
+  if (/Mac OS X/i.test(ua)) return "macOS";
+  if (/Android/i.test(ua)) return "Android";
+  if (/Linux/i.test(ua)) return "Linux";
+  if (/CrOS/i.test(ua)) return "ChromeOS";
+  return "Unknown OS";
+}
+
+function formatOffset(utc?: string): string | undefined {
+  if (!utc) return undefined;
+  const m = /^([+-])(\d{2})(\d{2})$/.exec(utc.trim());
+  return m ? `UTC${m[1]}${m[2]}:${m[3]}` : utc;
+}
+
+function formatCurrentTime(iso?: string): string | undefined {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  return Number.isFinite(d.getTime()) ? d.toUTCString().replace("GMT", "UTC") : iso;
+}
+
+function SecFlag({ label, active }: { label: string; active?: boolean }) {
+  const known = active !== undefined;
+  const on = active === true;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${
+        !known
+          ? "border-slate-600/40 bg-slate-800/30 text-slate-500"
+          : on
+            ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+            : "border-emerald-500/25 bg-emerald-500/5 text-emerald-400/70"
+      }`}
+      title={!known ? `${label}: provider returned no data` : on ? `${label} detected for this IP` : `No ${label} detected for this IP`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${!known ? "bg-slate-600" : on ? "bg-rose-400" : "bg-emerald-500/70"}`} />
+      {label}: {!known ? "?" : on ? "YES" : "no"}
+    </span>
+  );
+}
+
 export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
   const [ipData, setIpData] = useState<IpCheckResponse | null>(null);
   const [loadingCheck, setLoadingCheck] = useState(true);
@@ -85,6 +179,36 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [browserEnv, setBrowserEnv] = useState<BrowserEnvInfo | null>(null);
+
+  // Collect zero-network browser/device details (never leaves the device)
+  useEffect(() => {
+    try {
+      const nav = navigator as Navigator & {
+        connection?: { effectiveType?: string };
+        deviceMemory?: number;
+      };
+      const ua = nav.userAgent || "";
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      setBrowserEnv({
+        platform: nav.platform || "unknown",
+        browser: guessBrowser(ua),
+        os: guessOs(ua),
+        language: nav.language || "unknown",
+        languages: Array.isArray(nav.languages) ? nav.languages.join(", ") : nav.language || "",
+        timezone: tz || "unknown",
+        screenRes: `${window.screen?.width ?? 0}×${window.screen?.height ?? 0}`,
+        pixelRatio: window.devicePixelRatio || 1,
+        connection: nav.connection?.effectiveType ? `${nav.connection.effectiveType.toUpperCase()} effective type` : "n/a (API not exposed)",
+        online: navigator.onLine,
+        hardwareConcurrency: nav.hardwareConcurrency,
+        deviceMemory: nav.deviceMemory,
+        userAgent: ua,
+      });
+    } catch {
+      // Non-fatal — card just omits browser rows
+    }
+  }, []);
 
   const syncFormFromConfig = (cfg: PublicProxyConfig) => {
     setMode(cfg.mode);
@@ -258,8 +382,8 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Card A: Visitor / Browser Current IP */}
+        <div className="grid grid-cols-1 gap-4">
+          {/* Card A: Visitor / Browser Current IP — expanded detail view */}
           <div className="rounded-xl border border-sky-500/30 bg-[#101925] p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
@@ -282,42 +406,139 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
               )}
             </div>
 
-            {loadingCheck && !activeResult ? (
-              <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
-                <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                <span>Resolving your IP…</span>
-              </div>
-            ) : (
-              <div className="mt-2.5 space-y-2">
-                <div className="font-mono text-xl font-bold tracking-tight text-slate-50 tabular-nums">
-                  {activeResult?.client?.ip || "Unavailable"}
+            {(() => {
+              const client = activeResult?.client;
+              const lat = client?.latitude;
+              const lon = client?.longitude;
+              const hasCoords = typeof lat === "number" && typeof lon === "number";
+              const mapsUrl = hasCoords
+                ? `https://www.google.com/maps?q=${lat},${lon}`
+                : null;
+              const utcOffset = formatOffset(client?.utcOffset);
+              const currentTime = formatCurrentTime(client?.currentTime);
+              const flag = client?.flagEmoji ?? "";
+              const secKnown =
+                client?.isVpn !== undefined ||
+                client?.isProxy !== undefined ||
+                client?.isTor !== undefined ||
+                client?.isHosting !== undefined ||
+                client?.isMobile !== undefined ||
+                client?.isDatacenter !== undefined;
+              const clean = client ? !client.isVpn && !client.isProxy && !client.isTor && !client.isHosting && !client.isDatacenter : false;
+              return loadingCheck && !activeResult ? (
+                <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                  <span>Resolving your IP…</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                  <span className="truncate">
-                    {activeResult?.client?.isLocal
-                      ? "Localhost / Loopback (deploy on Vercel for public client IP)"
-                      : formatLocation([
-                          activeResult?.client?.city,
-                          activeResult?.client?.region,
-                          activeResult?.client?.country || activeResult?.client?.countryCode,
-                        ])}
-                  </span>
+              ) : (
+                <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                  {/* Block 1: IP + location + coords */}
+                  <div className="space-y-2">
+                    <div className="font-mono text-2xl font-bold tracking-tight text-slate-50 tabular-nums break-all">
+                      {flag ? <span className="mr-1.5 align-middle text-xl">{flag}</span> : null}
+                      {client?.ip || "Unavailable"}
+                    </div>
+                    <div className="flex items-start gap-1.5 text-xs text-slate-300">
+                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span>
+                        {client?.isLocal
+                          ? "Localhost / Loopback (deploy on Vercel for public client IP)"
+                          : formatLocation([client?.city, client?.region, client?.country || client?.countryCode])}
+                        {hasCoords && mapsUrl && (
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-0.5 block font-mono text-[10px] text-sky-400 hover:text-sky-300"
+                          >
+                            {lat!.toFixed(4)}, {lon!.toFixed(4)} → Google Maps ↗
+                          </a>
+                        )}
+                      </span>
+                    </div>
+                    {client?.enrichSources && client.enrichSources.length > 0 && (
+                      <div className="font-mono text-[9px] uppercase tracking-wide text-slate-500">
+                        enriched via {client.enrichSources.join(" · ")}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Block 2: Geo details */}
+                  <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
+                    <div className="mb-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-500">Geography</div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Country</dt><dd className="text-right text-slate-200">{client?.country ?? "—"}{client?.countryCode ? ` (${client.countryCode})` : ""}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Region</dt><dd className="text-right text-slate-200">{client?.region ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">City</dt><dd className="text-right text-slate-200">{client?.city ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Postal</dt><dd className="text-right text-slate-200">{client?.postal ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Capital</dt><dd className="text-right text-slate-200">{client?.capital ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Timezone</dt><dd className="text-right text-slate-200">{client?.timezone ?? "—"}{utcOffset ? ` · ${utcOffset}` : ""}</dd></div>
+                    {currentTime && <div className="flex justify-between gap-2"><dt className="text-slate-500">Local time</dt><dd className="text-right text-slate-200">{currentTime}</dd></div>}
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Calling code</dt><dd className="text-right text-slate-200">{client?.callingCode ? `+${client.callingCode}` : "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Languages</dt><dd className="text-right text-slate-200">{client?.languages?.join(", ") ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">EU member</dt><dd className="text-right text-slate-200">{client?.isEu === undefined ? "—" : client.isEu ? "Yes" : "No"}</dd></div>
+                  </dl>
+
+                  {/* Block 3: Network + security posture */}
+                  <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
+                    <div className="mb-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-500">Network &amp; Security</div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">ISP</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={client?.isp ?? ""}>{client?.isp ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Organization</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={client?.org ?? ""}>{client?.org ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">ASN</dt><dd className="text-right font-mono text-sky-300">{client?.asn ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">IP type</dt><dd className="text-right text-slate-200">{client?.companyType ?? (client?.ip?.includes(":") ? "IPv6" : client?.ip ? "IPv4" : "—")}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Domain</dt><dd className="max-w-[60%] truncate text-right font-mono text-slate-200" title={client?.domain ?? ""}>{client?.domain ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Reverse DNS</dt><dd className="max-w-[60%] truncate text-right font-mono text-slate-200" title={client?.reverseDns ?? ""}>{client?.reverseDns ?? "—"}</dd></div>
+                    {secKnown ? (
+                      <div className="flex flex-wrap gap-1 border-t border-white/5 pt-1.5">
+                        <SecFlag label="VPN" active={client?.isVpn} />
+                        <SecFlag label="Proxy" active={client?.isProxy} />
+                        <SecFlag label="Tor" active={client?.isTor} />
+                        <SecFlag label="Datacenter" active={client?.isDatacenter} />
+                        <SecFlag label="Hosting" active={client?.isHosting} />
+                        <SecFlag label="Mobile" active={client?.isMobile} />
+                      </div>
+                    ) : (
+                      <div className="border-t border-white/5 pt-1.5 text-[10px] text-slate-500">
+                        Security posture unavailable (providers unreachable)
+                      </div>
+                    )}
+                    {clean && secKnown && (
+                      <div className="font-mono text-[9px] font-semibold uppercase tracking-wide text-emerald-400">
+                        No VPN / Proxy / Tor signals — looks like a residential connection
+                      </div>
+                    )}
+                  </dl>
+
+                  {/* Block 4: This browser (zero-network fingerprint of the client) */}
+                  <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-500">This Browser</span>
+                      <span className={`inline-flex items-center gap-1 font-mono text-[9px] ${browserEnv?.online ? "text-emerald-400" : "text-rose-400"}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${browserEnv?.online ? "bg-emerald-400" : "bg-rose-400"}`} />
+                        {browserEnv?.online ? "online" : "offline"}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Browser / OS</dt><dd className="text-right text-slate-200">{browserEnv ? `${browserEnv.browser} · ${browserEnv.os}` : "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Platform</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={browserEnv?.platform ?? ""}>{browserEnv?.platform ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Language</dt><dd className="text-right text-slate-200">{browserEnv?.language ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Languages</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={browserEnv?.languages ?? ""}>{browserEnv?.languages || "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">TZ (browser)</dt><dd className="text-right text-slate-200">{browserEnv?.timezone ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Screen</dt><dd className="text-right text-slate-200">{browserEnv ? `${browserEnv.screenRes}${browserEnv.pixelRatio !== 1 ? ` @${browserEnv.pixelRatio}x` : ""}` : "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">CPU cores</dt><dd className="text-right text-slate-200">{browserEnv?.hardwareConcurrency ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Connection</dt><dd className="text-right text-slate-200">{browserEnv?.connection ?? "—"}</dd></div>
+                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Memory</dt><dd className="text-right text-slate-200">{browserEnv?.deviceMemory ? `~${browserEnv.deviceMemory} GB` : "—"}</dd></div>
+                  </dl>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-white/10 pt-2 font-mono text-[10px] text-slate-400">
-                  <span className="truncate">
-                    {activeResult?.client?.isp || activeResult?.client?.org || "ISP via request headers"}
-                  </span>
-                  {activeResult?.client?.asn && (
-                    <span className="rounded bg-[#090C11] px-1.5 py-0.5 text-sky-300">
-                      {activeResult.client.asn}
-                    </span>
-                  )}
-                </div>
+              );
+            })()}
+            {browserEnv?.userAgent && (
+              <div className="mt-2 border-t border-white/5 pt-2 font-mono text-[9px] leading-snug text-slate-600 break-all">
+                UA: {browserEnv.userAgent}
               </div>
             )}
           </div>
 
+          {/* Server cards side-by-side below the expanded client card */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Card B: Server Direct Egress IP */}
           <div className="rounded-xl border border-[#1E2736] bg-[#131924] p-4">
             <div className="flex items-center justify-between gap-2">
@@ -452,6 +673,7 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
                 </p>
               </div>
             )}
+          </div>
           </div>
         </div>
 
