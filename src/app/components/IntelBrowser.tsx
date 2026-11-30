@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, Database, Search } from "lucide-react";
 import { shortenAddress } from "@/lib/chains";
 import { IntelRecord } from "@/lib/types";
+import { AddressActions } from "./AddressActions";
 
 interface IntelBrowserProps {
   onScreenAddress: (address: string) => void;
@@ -148,6 +149,7 @@ export function IntelBrowser({ onScreenAddress }: IntelBrowserProps) {
               <th className="px-3 py-2.5">Category</th>
               <th className="px-3 py-2.5">Entity / Label</th>
               <th className="px-3 py-2.5">Source / Jur.</th>
+              <th className="px-3 py-2.5">OSINT &amp; Watchlist</th>
               <th className="px-3 py-2.5 text-right">Screen</th>
             </tr>
           </thead>
@@ -181,6 +183,16 @@ export function IntelBrowser({ onScreenAddress }: IntelBrowserProps) {
                   <span className="font-mono text-[10px] text-slate-500">
                     ({rec.jurisdiction})
                   </span>
+                </td>
+                <td className="px-3 py-2">
+                  <AddressActions
+                    address={rec.address}
+                    chain={rec.chain}
+                    label={rec.label}
+                    source={`Intel Registry · ${rec.source}`}
+                    category={rec.category}
+                    riskTier={rec.severity ? String(rec.severity).toUpperCase() : undefined}
+                  />
                 </td>
                 <td className="px-3 py-2 text-right">
                   <button

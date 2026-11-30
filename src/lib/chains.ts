@@ -448,7 +448,7 @@ export function detectAddress(rawInput: string, chainOverride?: ChainId | "auto"
 
 export function normalizeForLookup(address: string): string {
   const trimmed = address.trim();
-  if (/^0x[a-fA-F0-9]{40}$/.test(trimmed) || /^(bc1|ltc1|bitcoincash:)/i.test(trimmed)) {
+  if (/^0x[a-fA-F0-9]{40}$/i.test(trimmed) || /^(bc1|ltc1|bitcoincash:)/i.test(trimmed)) {
     return trimmed.toLowerCase();
   }
   return trimmed;

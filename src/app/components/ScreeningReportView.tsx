@@ -23,6 +23,7 @@ import {
 import { shortenAddress } from "@/lib/chains";
 import { RiskSeverity, RiskTier, ScreeningReport } from "@/lib/types";
 import { FlowGraph } from "./FlowGraph";
+import { AddressActions } from "./AddressActions";
 
 interface ScreeningReportViewProps {
   report: ScreeningReport;
@@ -337,6 +338,23 @@ export function ScreeningReportView({ report, onPivotAddress }: ScreeningReportV
               <Printer className="h-3.5 w-3.5" />
               <span>Print / PDF Dossier</span>
             </button>
+            <div className="no-print rounded-lg border border-violet-500/25 bg-violet-500/5 p-2">
+              <div className="mb-1.5 px-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-violet-300">
+                OSINT &amp; Watchlist
+              </div>
+              <AddressActions
+                address={report.address}
+                chain={report.primaryChain}
+                label={`Screened at ${report.riskTier} (${report.riskScore}/100) — report ${report.reportId}`}
+                source={`Screening dossier ${report.reportId}`}
+                category={report.findings[0]?.category ?? "screened"}
+                riskScore={report.riskScore}
+                riskTier={report.riskTier}
+                showLabels
+                compact={false}
+                className="flex-col items-stretch gap-1.5 [&>*]:w-full [&>a]:justify-start [&>button]:justify-start"
+              />
+            </div>
           </div>
         </div>
 
@@ -463,7 +481,7 @@ export function ScreeningReportView({ report, onPivotAddress }: ScreeningReportV
                     <p className="text-xs leading-relaxed text-slate-300">{f.detail}</p>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {f.relatedAddress && (
                       <button
                         type="button"
@@ -474,6 +492,15 @@ export function ScreeningReportView({ report, onPivotAddress }: ScreeningReportV
                         <ArrowUpRight className="h-3 w-3" />
                       </button>
                     )}
+                    <AddressActions
+                      address={f.relatedAddress ?? report.address}
+                      chain={f.chain ?? report.primaryChain}
+                      label={f.title}
+                      source={`Finding · ${f.source}`}
+                      category={f.category}
+                      riskScore={report.riskScore}
+                      riskTier={report.riskTier}
+                    />
                     {f.sourceUrl && (
                       <a
                         href={f.sourceUrl}
@@ -783,15 +810,29 @@ export function ScreeningReportView({ report, onPivotAddress }: ScreeningReportV
                           )}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1.5">
                             {!tx.counterparty.includes(" ") && (
-                              <button
-                                type="button"
-                                onClick={() => onPivotAddress(tx.counterparty)}
-                                className="no-print font-mono text-[10px] text-sky-400 hover:underline"
-                              >
-                                Pivot →
-                              </button>
+                              <>
+                                <AddressActions
+                                  address={tx.counterparty}
+                                  chain={tx.chain}
+                                  label={
+                                    tx.counterpartyLabel
+                                      ? `${tx.counterpartyLabel} (1-hop ${tx.direction})`
+                                      : `1-hop ${tx.direction} counterparty of ${report.address.slice(0, 10)}…`
+                                  }
+                                  source={`1-hop exposure · ${shortenAddress(report.address, 6, 4)}`}
+                                  category={tx.counterpartyCategory ?? (isFlagged ? String(tx.counterpartyRisk) : "counterparty")}
+                                  riskTier={tx.counterpartyRisk && tx.counterpartyRisk !== "clean" ? String(tx.counterpartyRisk).toUpperCase() : undefined}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => onPivotAddress(tx.counterparty)}
+                                  className="no-print font-mono text-[10px] text-sky-400 hover:underline"
+                                >
+                                  Pivot →
+                                </button>
+                              </>
                             )}
                             <a
                               href={tx.explorerUrl}
