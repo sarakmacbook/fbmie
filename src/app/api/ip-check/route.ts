@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { probeOutboundIp, resolveClientIp } from "@/lib/ip-check";
+import { runWithProxyConfig } from "@/lib/http-client";
+import { lookupIpTarget, probeOutboundIp, resolveClientIp } from "@/lib/ip-check";
 import {
   DEFAULT_PROXY_CONFIG,
   ProxyConfig,
@@ -14,6 +15,9 @@ export const maxDuration = 30;
 /**
  * GET /api/ip-check
  * - ?mode=client : lightweight header + client IP check for top bar badge
+ * - ?mode=lookup&target=<IP_OR_HOSTNAME>[&ip=<ADDRESS>] : check any other IP
+ *                  address; hostnames are converted to their DNS A/AAAA records
+ *                  first and &ip picks which resolved address to inspect
  * - default      : full check returning your client IP, server direct egress IP,
  *                  and proxied egress IP (if a proxy is saved).
  */
@@ -21,6 +25,31 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const mode = searchParams.get("mode") || "full";
   const savedProxy = readProxyConfigFromRequest(req);
+
+  if (mode === "lookup") {
+    const target = searchParams.get("target") || searchParams.get("q") || "";
+    if (!target.trim()) {
+      return NextResponse.json(
+        { error: "Missing required query parameter: target (an IP address or hostname)." },
+        { status: 400 }
+      );
+    }
+
+    const selectedIp = searchParams.get("ip") || undefined;
+    const lookup = await runWithProxyConfig(savedProxy, () =>
+      lookupIpTarget(target, savedProxy, selectedIp)
+    );
+
+    const status =
+      lookup.errorType === "invalid-input"
+        ? 400
+        : lookup.errorType === "no-records"
+          ? 404
+          : lookup.errorType === "upstream"
+            ? 502
+            : 200;
+    return NextResponse.json(lookup, { status });
+  }
 
   if (mode === "client") {
     const client = await resolveClientIp(req, true);
