@@ -11,39 +11,17 @@ import {
   MapPin,
   Network,
   RefreshCw,
+  Search,
   Server,
   Shield,
   ShieldCheck,
   Wifi,
 } from "lucide-react";
 import { ProxyMode, PublicProxyConfig } from "@/lib/proxy-config";
-
-interface IpSecurityFields {
-  isVpn?: boolean;
-  isProxy?: boolean;
-  isTor?: boolean;
-  isDatacenter?: boolean;
-  isHosting?: boolean;
-  isMobile?: boolean;
-  companyType?: string;
-  domain?: string;
-  reverseDns?: string;
-}
-
-interface GeoDetailFields extends IpSecurityFields {
-  postal?: string;
-  latitude?: number;
-  longitude?: number;
-  flagEmoji?: string;
-  timezone?: string;
-  utcOffset?: string;
-  currentTime?: string;
-  capital?: string;
-  languages?: string[];
-  callingCode?: string;
-  isEu?: boolean;
-  enrichSources?: string[];
-}
+import { formatLocation, IpDetailBlocks } from "./IpDetailBlocks";
+import type { GeoDetailFields } from "./IpDetailBlocks";
+import { IpLookupPanel } from "./IpLookupPanel";
+import type { LookupQuickTarget } from "./IpLookupPanel";
 
 interface ClientIpData extends GeoDetailFields {
   ip: string | null;
@@ -88,11 +66,6 @@ interface ProxyIpPanelProps {
   onStatusUpdated?: (status: { clientIp: string | null; proxyActive: boolean; proxyHost?: string }) => void;
 }
 
-function formatLocation(parts: Array<string | undefined>): string {
-  const valid = parts.filter(Boolean);
-  return valid.length > 0 ? valid.join(", ") : "Location unavailable";
-}
-
 interface BrowserEnvInfo {
   platform: string;
   browser: string;
@@ -130,44 +103,13 @@ function guessOs(ua: string): string {
   return "Unknown OS";
 }
 
-function formatOffset(utc?: string): string | undefined {
-  if (!utc) return undefined;
-  const m = /^([+-])(\d{2})(\d{2})$/.exec(utc.trim());
-  return m ? `UTC${m[1]}${m[2]}:${m[3]}` : utc;
-}
-
-function formatCurrentTime(iso?: string): string | undefined {
-  if (!iso) return undefined;
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? d.toUTCString().replace("GMT", "UTC") : iso;
-}
-
-function SecFlag({ label, active }: { label: string; active?: boolean }) {
-  const known = active !== undefined;
-  const on = active === true;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${
-        !known
-          ? "border-slate-600/40 bg-slate-800/30 text-slate-500"
-          : on
-            ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
-            : "border-emerald-500/25 bg-emerald-500/5 text-emerald-400/70"
-      }`}
-      title={!known ? `${label}: provider returned no data` : on ? `${label} detected for this IP` : `No ${label} detected for this IP`}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${!known ? "bg-slate-600" : on ? "bg-rose-400" : "bg-emerald-500/70"}`} />
-      {label}: {!known ? "?" : on ? "YES" : "no"}
-    </span>
-  );
-}
-
 export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
   const [ipData, setIpData] = useState<IpCheckResponse | null>(null);
   const [loadingCheck, setLoadingCheck] = useState(true);
   const [testingConn, setTestingConn] = useState(false);
   const [testResult, setTestResult] = useState<IpCheckResponse | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  const [lookupSeed, setLookupSeed] = useState<{ value: string; nonce: number } | null>(null);
 
   // Proxy form state
   const [mode, setMode] = useState<ProxyMode>("direct");
@@ -258,6 +200,12 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
     }
   };
 
+  /** Sends an address shown on this tab into the "Check Any IP or Hostname" lookup. */
+  const inspectIp = (ip: string | null | undefined) => {
+    if (!ip) return;
+    setLookupSeed({ value: ip, nonce: Date.now() });
+  };
+
   const handleSaveProxy = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -346,6 +294,11 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
 
   const activeResult = testResult ?? ipData;
 
+  const quickTargets: LookupQuickTarget[] = [];
+  if (activeResult?.client?.ip) quickTargets.push({ label: "My IP", ip: activeResult.client.ip });
+  if (activeResult?.direct?.ip) quickTargets.push({ label: "Server direct", ip: activeResult.direct.ip });
+  if (activeResult?.proxied?.ip) quickTargets.push({ label: "Proxied", ip: activeResult.proxied.ip });
+
   return (
     <div className="space-y-6">
       {/* =================================================================== */}
@@ -391,40 +344,34 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
                 Your Current IP (Client)
               </span>
               {activeResult?.client?.ip && (
-                <button
-                  type="button"
-                  onClick={() => copyIp(activeResult.client.ip, "client")}
-                  className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
-                >
-                  {copiedKey === "client" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{copiedKey === "client" ? "Copied" : "Copy"}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => inspectIp(activeResult.client.ip)}
+                    title="Send this address to the full lookup below"
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>Inspect</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyIp(activeResult.client.ip, "client")}
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    {copiedKey === "client" ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedKey === "client" ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
               )}
             </div>
 
             {(() => {
               const client = activeResult?.client;
-              const lat = client?.latitude;
-              const lon = client?.longitude;
-              const hasCoords = typeof lat === "number" && typeof lon === "number";
-              const mapsUrl = hasCoords
-                ? `https://www.google.com/maps?q=${lat},${lon}`
-                : null;
-              const utcOffset = formatOffset(client?.utcOffset);
-              const currentTime = formatCurrentTime(client?.currentTime);
-              const flag = client?.flagEmoji ?? "";
-              const secKnown =
-                client?.isVpn !== undefined ||
-                client?.isProxy !== undefined ||
-                client?.isTor !== undefined ||
-                client?.isHosting !== undefined ||
-                client?.isMobile !== undefined ||
-                client?.isDatacenter !== undefined;
-              const clean = client ? !client.isVpn && !client.isProxy && !client.isTor && !client.isHosting && !client.isDatacenter : false;
               return loadingCheck && !activeResult ? (
                 <div className="mt-3 flex items-center gap-2 text-xs text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
@@ -432,81 +379,14 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
                 </div>
               ) : (
                 <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                  {/* Block 1: IP + location + coords */}
-                  <div className="space-y-2">
-                    <div className="font-mono text-2xl font-bold tracking-tight text-slate-50 tabular-nums break-all">
-                      {flag ? <span className="mr-1.5 align-middle text-xl">{flag}</span> : null}
-                      {client?.ip || "Unavailable"}
-                    </div>
-                    <div className="flex items-start gap-1.5 text-xs text-slate-300">
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      <span>
-                        {client?.isLocal
-                          ? "Localhost / Loopback (deploy on Vercel for public client IP)"
-                          : formatLocation([client?.city, client?.region, client?.country || client?.countryCode])}
-                        {hasCoords && mapsUrl && (
-                          <a
-                            href={mapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-0.5 block font-mono text-[10px] text-sky-400 hover:text-sky-300"
-                          >
-                            {lat!.toFixed(4)}, {lon!.toFixed(4)} → Google Maps ↗
-                          </a>
-                        )}
-                      </span>
-                    </div>
-                    {client?.enrichSources && client.enrichSources.length > 0 && (
-                      <div className="font-mono text-[9px] uppercase tracking-wide text-slate-500">
-                        enriched via {client.enrichSources.join(" · ")}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Block 2: Geo details */}
-                  <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
-                    <div className="mb-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-500">Geography</div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Country</dt><dd className="text-right text-slate-200">{client?.country ?? "—"}{client?.countryCode ? ` (${client.countryCode})` : ""}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Region</dt><dd className="text-right text-slate-200">{client?.region ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">City</dt><dd className="text-right text-slate-200">{client?.city ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Postal</dt><dd className="text-right text-slate-200">{client?.postal ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Capital</dt><dd className="text-right text-slate-200">{client?.capital ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Timezone</dt><dd className="text-right text-slate-200">{client?.timezone ?? "—"}{utcOffset ? ` · ${utcOffset}` : ""}</dd></div>
-                    {currentTime && <div className="flex justify-between gap-2"><dt className="text-slate-500">Local time</dt><dd className="text-right text-slate-200">{currentTime}</dd></div>}
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Calling code</dt><dd className="text-right text-slate-200">{client?.callingCode ? `+${client.callingCode}` : "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Languages</dt><dd className="text-right text-slate-200">{client?.languages?.join(", ") ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">EU member</dt><dd className="text-right text-slate-200">{client?.isEu === undefined ? "—" : client.isEu ? "Yes" : "No"}</dd></div>
-                  </dl>
-
-                  {/* Block 3: Network + security posture */}
-                  <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
-                    <div className="mb-1 font-mono text-[9px] font-semibold uppercase tracking-wider text-slate-500">Network &amp; Security</div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">ISP</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={client?.isp ?? ""}>{client?.isp ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Organization</dt><dd className="max-w-[60%] truncate text-right text-slate-200" title={client?.org ?? ""}>{client?.org ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">ASN</dt><dd className="text-right font-mono text-sky-300">{client?.asn ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">IP type</dt><dd className="text-right text-slate-200">{client?.companyType ?? (client?.ip?.includes(":") ? "IPv6" : client?.ip ? "IPv4" : "—")}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Domain</dt><dd className="max-w-[60%] truncate text-right font-mono text-slate-200" title={client?.domain ?? ""}>{client?.domain ?? "—"}</dd></div>
-                    <div className="flex justify-between gap-2"><dt className="text-slate-500">Reverse DNS</dt><dd className="max-w-[60%] truncate text-right font-mono text-slate-200" title={client?.reverseDns ?? ""}>{client?.reverseDns ?? "—"}</dd></div>
-                    {secKnown ? (
-                      <div className="flex flex-wrap gap-1 border-t border-white/5 pt-1.5">
-                        <SecFlag label="VPN" active={client?.isVpn} />
-                        <SecFlag label="Proxy" active={client?.isProxy} />
-                        <SecFlag label="Tor" active={client?.isTor} />
-                        <SecFlag label="Datacenter" active={client?.isDatacenter} />
-                        <SecFlag label="Hosting" active={client?.isHosting} />
-                        <SecFlag label="Mobile" active={client?.isMobile} />
-                      </div>
-                    ) : (
-                      <div className="border-t border-white/5 pt-1.5 text-[10px] text-slate-500">
-                        Security posture unavailable (providers unreachable)
-                      </div>
-                    )}
-                    {clean && secKnown && (
-                      <div className="font-mono text-[9px] font-semibold uppercase tracking-wide text-emerald-400">
-                        No VPN / Proxy / Tor signals — looks like a residential connection
-                      </div>
-                    )}
-                  </dl>
+                  <IpDetailBlocks
+                    data={client}
+                    note={
+                      client?.isLocal
+                        ? "Localhost / Loopback (deploy on Vercel for public client IP)"
+                        : undefined
+                    }
+                  />
 
                   {/* Block 4: This browser (zero-network fingerprint of the client) */}
                   <dl className="space-y-1 rounded-lg border border-white/5 bg-[#0B1017] p-2.5 text-[11px]">
@@ -547,18 +427,29 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
                 Server Direct Egress IP
               </span>
               {activeResult?.direct?.ip && (
-                <button
-                  type="button"
-                  onClick={() => copyIp(activeResult.direct.ip, "direct")}
-                  className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
-                >
-                  {copiedKey === "direct" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{copiedKey === "direct" ? "Copied" : "Copy"}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => inspectIp(activeResult.direct.ip)}
+                    title="Send this address to the full lookup below"
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>Inspect</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyIp(activeResult.direct.ip, "direct")}
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    {copiedKey === "direct" ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedKey === "direct" ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -617,18 +508,29 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
                 Proxied Outbound IP
               </span>
               {activeResult?.proxied?.ip && (
-                <button
-                  type="button"
-                  onClick={() => copyIp(activeResult.proxied?.ip ?? null, "proxied")}
-                  className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
-                >
-                  {copiedKey === "proxied" ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{copiedKey === "proxied" ? "Copied" : "Copy"}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => inspectIp(activeResult.proxied?.ip)}
+                    title="Send this address to the full lookup below"
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>Inspect</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyIp(activeResult.proxied?.ip ?? null, "proxied")}
+                    className="inline-flex items-center gap-1 rounded border border-[#253145] bg-[#0B0F16] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:text-sky-300"
+                  >
+                    {copiedKey === "proxied" ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>{copiedKey === "proxied" ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -684,6 +586,11 @@ export function ProxyIpPanel({ onStatusUpdated }: ProxyIpPanelProps) {
           </div>
         )}
       </section>
+
+      {/* =================================================================== */}
+      {/* 1b. CHECK ANY OTHER IP ADDRESS / HOSTNAME → IP                      */}
+      {/* =================================================================== */}
+      <IpLookupPanel quickTargets={quickTargets} seed={lookupSeed} />
 
       {/* =================================================================== */}
       {/* 2. PROXY & VPN SETTINGS + TEST CONNECTION                           */}

@@ -52,6 +52,13 @@ export function ApiDocsModal({ open, onClose }: ApiDocsModalProps) {
       desc: "Returns your current client IP, deployment server direct egress IP, and proxied egress IP (if HTTP/HTTPS proxy is configured).",
       curl: `curl -s "${origin}/api/ip-check"`,
     },
+    {
+      id: "iplookup",
+      method: "GET",
+      path: "/api/ip-check?mode=lookup&target=<IP_OR_HOSTNAME>",
+      desc: "Check any other IPv4/IPv6 address. Hostnames are converted to their DNS A/AAAA records first; the address is then enriched with geography, ISP/ASN, VPN/proxy/Tor/hosting flags and reverse DNS. Add &ip=<ADDRESS> to pick which resolved address to inspect.",
+      curl: `curl -s "${origin}/api/ip-check?mode=lookup&target=example.com"`,
+    },
   ];
 
   const copy = async (id: string, text: string) => {
